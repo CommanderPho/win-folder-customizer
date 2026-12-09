@@ -1,6 +1,6 @@
 # Win Folder Customizer
 
-Windows folder icon studio with live composition, Explorer **Mark Folder** context menus, BadgeKit-style corner badges, overlay packs, SQLite tracking, hierarchy sync, and filename-based suggestions.
+Windows folder icon studio with live composition, Explorer **Customize Icon** context menus, BadgeKit-style corner badges, overlay packs, SQLite tracking, hierarchy sync, and filename-based suggestions.
 
 **Repository:** https://github.com/CommanderPho/win-folder-customizer
 
@@ -15,7 +15,7 @@ Inspired by Folder Marker’s workflow, [BadgeKit](https://badgekit.apps.grok.bo
 - **Sync** the same icon choices onto another copy of a hierarchy
 - **Suggest** icons from folder name/path tokens + your past choices (context menu or watcher)
 - **Explorer menu** — cascading static HKCU verbs (instant open; process starts only on click)
-- **Menu customizer** — edit the Mark Folder tree like Folder Marker’s menu window
+- **Menu customizer** — edit the Customize Icon tree like Folder Marker’s menu window
 - **Download free packs** (Lucide, Bootstrap Icons) or import PNG/ICO overlays
 
 ## Requirements
@@ -43,7 +43,7 @@ uv run fib suggest --path "D:\Work\temp_project" --ui
 # Apply a color + badge
 uv run fib apply --path "D:\Work\temp_project" --color dark-blue --badge work
 
-# Install / remove Explorer Mark Folder menu (Windows)
+# Install / remove Explorer Customize Icon menu (Windows)
 uv run fib menu install
 uv run fib menu uninstall
 uv run fib menu edit
@@ -66,7 +66,7 @@ uv run fib sync --target "E:\Backup\MyTree" --from-label MyTree
 
 After `fib menu install`, right-click a folder:
 
-- **Mark Folder** → Colors (Dark/Light) → swatches
+- **Customize Icon** → Colors (Dark/Light) → swatches
 - Priority / status / type presets
 - **Suggest Folder Icon…**
 - **Open Folder Icon Builder…**

@@ -113,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     m = sub.add_parser("menu", help="Context menu tools")
     m_sub = m.add_subparsers(dest="menu_cmd", required=True)
-    m_sub.add_parser("install", help="Install Explorer Mark Folder menu (Windows)")
+    m_sub.add_parser("install", help="Install Explorer Customize Icon menu (Windows)")
     m_sub.add_parser("uninstall", help="Remove Explorer menu")
     mp = m_sub.add_parser("preview", help="Write a text preview of the menu tree")
     mp.add_argument("-o", "--output", default="menu_preview.txt")
@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.menu_cmd == "uninstall":
             uninstall_context_menu()
-            print("Removed Mark Folder context menu")
+            print("Removed Customize Icon context menu")
             return 0
         if args.menu_cmd == "preview":
             path = export_menu_preview(args.output)

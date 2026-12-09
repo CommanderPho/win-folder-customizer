@@ -25,7 +25,7 @@ def test_menu_preview(tmp_path):
     out = tmp_path / "preview.txt"
     export_menu_preview(out)
     text = out.read_text(encoding="utf-8")
-    assert "Mark Folder" in text
+    assert "Customize Icon" in text
     assert "Colors" in text
 
 
