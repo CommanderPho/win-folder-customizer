@@ -1,6 +1,8 @@
-# Folder Icon Builder
+# Win Folder Customizer
 
 Windows folder icon studio with live composition, Explorer **Mark Folder** context menus, BadgeKit-style corner badges, overlay packs, SQLite tracking, hierarchy sync, and filename-based suggestions.
+
+**Repository:** https://github.com/CommanderPho/win-folder-customizer
 
 Inspired by Folder Marker’s workflow, [BadgeKit](https://badgekit.apps.grok.bot/) corner badges, [FolderArt](https://github.com/christianvmm/folderart) folder overlays, and patterns from [PhoFilesystemIconHelper](https://github.com/CommanderPho/PhoFilesystemIconHelper).
 
@@ -24,6 +26,8 @@ Inspired by Folder Marker’s workflow, [BadgeKit](https://badgekit.apps.grok.bo
 ## Install
 
 ```bash
+git clone https://github.com/CommanderPho/win-folder-customizer.git
+cd win-folder-customizer
 uv sync
 ```
 
