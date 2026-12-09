@@ -7,6 +7,8 @@ from folder_icon_builder.core.desktop_ini import (
     FILE_ATTRIBUTE_READONLY,
     FILE_ATTRIBUTE_SYSTEM,
     _attrs_mask,
+    _make_writable,
+    _write_bytes,
     apply_folder_icon,
     clear_folder_icon,
 )
@@ -57,7 +59,8 @@ def test_apply_and_extract_roundtrip(tmp_path: Path, monkeypatch):
     assert not (folder / "desktop.ini").exists()
 
 
-def test_apply_non_distributable_still_writes_files(tmp_path: Path, monkeypatch):
+def test_apply_local_default_uses_absolute_icon_path(tmp_path: Path, monkeypatch):
+    """Default Apply is local-only: no embedded foldericon.ico, absolute IconResource."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
 
@@ -66,13 +69,85 @@ def test_apply_non_distributable_still_writes_files(tmp_path: Path, monkeypatch)
     ico = tmp_path / "icon.ico"
     save_ico(compose_folder_icon(IconRecipe(color_id="dark-blue", size=64)), ico, sizes=(32, 48))
 
-    result = apply_folder_icon(folder, ico, distributable=False, notify=False)
+    result = apply_folder_icon(folder, ico, notify=False)
     assert result.ok
     assert (folder / "desktop.ini").is_file()
-    assert (folder / "foldericon.ico").is_file()
+    assert not (folder / "foldericon.ico").exists()
     text = (folder / "desktop.ini").read_text(encoding="utf-8")
     assert "IconResource=" in text
-    assert "foldericon.ico" in text.replace("/", "\\")
+    assert "foldericon.ico" not in text.replace("\\", "/").lower()
+    assert str(ico).replace("\\", "/") in text.replace("\\", "/")
+
+
+def test_local_apply_removes_prior_distributable_embed(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+
+    folder = tmp_path / "WasDistributed"
+    folder.mkdir()
+    ico = tmp_path / "icon.ico"
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-blue", size=64)), ico, sizes=(32,))
+
+    assert apply_folder_icon(folder, ico, distributable=True, notify=False).ok
+    assert (folder / "foldericon.ico").is_file()
+
+    result = apply_folder_icon(folder, ico, distributable=False, notify=False)
+    assert result.ok
+    assert not (folder / "foldericon.ico").exists()
+    text = (folder / "desktop.ini").read_text(encoding="utf-8").replace("\\", "/")
+    assert str(ico).replace("\\", "/") in text
+
+
+def test_reapply_distributable_overwrites_existing_foldericon(tmp_path: Path, monkeypatch):
+    """Distributable re-Apply must overwrite foldericon.ico without requiring Clear."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+
+    folder = tmp_path / "Marked"
+    folder.mkdir()
+    first = tmp_path / "first.ico"
+    second = tmp_path / "second.ico"
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-red", size=64)), first, sizes=(32,))
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-green", size=64)), second, sizes=(32,))
+
+    assert apply_folder_icon(folder, first, distributable=True, notify=False).ok
+    first_bytes = (folder / "foldericon.ico").read_bytes()
+
+    # Simulate a prior Apply leaving the embedded icon "locked" until attrs cleared.
+    cleared: list[Path] = []
+
+    def track_make_writable(path: Path) -> None:
+        cleared.append(path)
+        _make_writable(path)
+
+    monkeypatch.setattr(
+        "folder_icon_builder.core.desktop_ini._make_writable",
+        track_make_writable,
+    )
+
+    result = apply_folder_icon(folder, second, distributable=True, notify=False)
+    assert result.ok
+    assert folder / "foldericon.ico" in cleared
+    assert (folder / "foldericon.ico").read_bytes() != first_bytes
+    assert (folder / "foldericon.ico").read_bytes() == second.read_bytes()
+
+
+def test_write_bytes_falls_back_to_replace_on_permission_error(tmp_path: Path, monkeypatch):
+    dest = tmp_path / "foldericon.ico"
+    dest.write_bytes(b"old")
+    calls = {"n": 0}
+    original = Path.write_bytes
+
+    def flaky_write(self: Path, data: bytes) -> int:  # noqa: ANN001
+        if self == dest and calls["n"] == 0:
+            calls["n"] += 1
+            raise PermissionError(13, "Permission denied", str(self))
+        return original(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", flaky_write)
+    _write_bytes(dest, b"new-icon-bytes")
+    assert dest.read_bytes() == b"new-icon-bytes"
+    assert calls["n"] == 1
 
 
 def test_database_and_suggestions(tmp_path: Path, monkeypatch):
