@@ -1,0 +1,117 @@
+"""Extract custom folder icons from desktop.ini / IconResource."""
+
+from __future__ import annotations
+
+import configparser
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image
+
+from folder_icon_builder.core.ico import png_to_ico, save_ico
+
+_ICON_RESOURCE_RE = re.compile(
+    r"^\s*IconResource\s*=\s*(?P<path>.+?)(?:,\s*(?P<index>-?\d+))?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_ICON_FILE_RE = re.compile(
+    r"^\s*IconFile\s*=\s*(?P<path>.+?)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+@dataclass(slots=True)
+class ExtractedIcon:
+    folder: Path
+    source: Path | None
+    saved_as: Path | None
+    index: int
+    ok: bool
+    message: str
+
+
+def read_icon_reference(folder: Path | str) -> tuple[Path | None, int]:
+    folder_path = Path(folder)
+    ini = folder_path / "desktop.ini"
+    if not ini.is_file():
+        return None, 0
+    text = ini.read_text(encoding="utf-8", errors="ignore")
+    # Also try utf-16 which Windows sometimes writes
+    if "\x00" in text[:40]:
+        text = ini.read_text(encoding="utf-16", errors="ignore")
+
+    match = _ICON_RESOURCE_RE.search(text)
+    if match:
+        raw = match.group("path").strip().strip('"')
+        index = int(match.group("index") or 0)
+        path = Path(raw)
+        if not path.is_absolute():
+            path = (folder_path / path).resolve()
+        return path, index
+
+    match = _ICON_FILE_RE.search(text)
+    if match:
+        raw = match.group("path").strip().strip('"')
+        path = Path(raw)
+        if not path.is_absolute():
+            path = (folder_path / path).resolve()
+        # IconIndex
+        idx_match = re.search(r"^\s*IconIndex\s*=\s*(-?\d+)", text, re.I | re.M)
+        index = int(idx_match.group(1)) if idx_match else 0
+        return path, index
+
+    # configparser fallback
+    parser = configparser.ConfigParser(strict=False)
+    try:
+        parser.read_string(text)
+        if parser.has_section(".ShellClassInfo"):
+            section = parser[".ShellClassInfo"]
+            if "IconResource" in section:
+                parts = section["IconResource"].split(",")
+                path = Path(parts[0].strip())
+                index = int(parts[1]) if len(parts) > 1 else 0
+                if not path.is_absolute():
+                    path = (folder_path / path).resolve()
+                return path, index
+    except configparser.Error:
+        pass
+    return None, 0
+
+
+def extract_folder_icon(
+    folder: Path | str,
+    dest: Path | str | None = None,
+) -> ExtractedIcon:
+    folder_path = Path(folder).resolve()
+    if not folder_path.is_dir():
+        return ExtractedIcon(folder_path, None, None, 0, False, "Not a directory")
+
+    source, index = read_icon_reference(folder_path)
+    if source is None:
+        # Common embedded name
+        candidate = folder_path / "foldericon.ico"
+        if candidate.is_file():
+            source, index = candidate, 0
+        else:
+            return ExtractedIcon(folder_path, None, None, 0, False, "No custom icon found")
+
+    if not source.is_file():
+        return ExtractedIcon(folder_path, source, None, index, False, f"Icon missing: {source}")
+
+    out = Path(dest) if dest else Path.cwd() / f"{folder_path.name}.ico"
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        suffix = source.suffix.lower()
+        if suffix == ".ico":
+            shutil.copy2(source, out)
+        elif suffix in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}:
+            png_to_ico(source, out)
+        else:
+            with Image.open(source) as im:
+                save_ico(im.convert("RGBA"), out)
+        return ExtractedIcon(folder_path, source, out, index, True, "Extracted")
+    except OSError as exc:
+        return ExtractedIcon(folder_path, source, None, index, False, str(exc))

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "colors",
+    "name": "Colors",
+    "kind": "category",
+    "category_without_icon": true,
+    "children": [
+      {
+        "id": "colors-dark",
+        "name": "Dark",
+        "kind": "category",
+        "children": [
+          {"id": "c-dark-red", "name": "Red", "kind": "item", "color_id": "dark-red"},
+          {"id": "c-dark-orange", "name": "Orange", "kind": "item", "color_id": "dark-orange"},
+          {"id": "c-dark-brown", "name": "Brown", "kind": "item", "color_id": "dark-brown"},
+          {"id": "c-dark-lemon", "name": "Lemon", "kind": "item", "color_id": "dark-lemon"},
+          {"id": "c-dark-green", "name": "Green", "kind": "item", "color_id": "dark-green"},
+          {"id": "c-dark-azure", "name": "Azure", "kind": "item", "color_id": "dark-azure"},
+          {"id": "c-dark-blue", "name": "Blue", "kind": "item", "color_id": "dark-blue"},
+          {"id": "c-dark-pink", "name": "Pink", "kind": "item", "color_id": "dark-pink"},
+          {"id": "c-dark-violet", "name": "Violet", "kind": "item", "color_id": "dark-violet"},
+          {"id": "c-dark-white", "name": "White", "kind": "item", "color_id": "dark-white"},
+          {"id": "c-dark-gray", "name": "Gray", "kind": "item", "color_id": "dark-gray"},
+          {"id": "c-dark-black", "name": "Black", "kind": "item", "color_id": "dark-black"}
+        ]
+      },
+      {
+        "id": "colors-light",
+        "name": "Light",
+        "kind": "category",
+        "children": [
+          {"id": "c-light-red", "name": "Red", "kind": "item", "color_id": "light-red"},
+          {"id": "c-light-orange", "name": "Orange", "kind": "item", "color_id": "light-orange"},
+          {"id": "c-light-brown", "name": "Brown", "kind": "item", "color_id": "light-brown"},
+          {"id": "c-light-lemon", "name": "Lemon", "kind": "item", "color_id": "light-lemon"},
+          {"id": "c-light-green", "name": "Green", "kind": "item", "color_id": "light-green"},
+          {"id": "c-light-azure", "name": "Azure", "kind": "item", "color_id": "light-azure"},
+          {"id": "c-light-blue", "name": "Blue", "kind": "item", "color_id": "light-blue"},
+          {"id": "c-light-pink", "name": "Pink", "kind": "item", "color_id": "light-pink"},
+          {"id": "c-light-violet", "name": "Violet", "kind": "item", "color_id": "light-violet"},
+          {"id": "c-light-white", "name": "White", "kind": "item", "color_id": "light-white"},
+          {"id": "c-light-gray", "name": "Gray", "kind": "item", "color_id": "light-gray"},
+          {"id": "c-light-black", "name": "Black", "kind": "item", "color_id": "light-black"}
+        ]
+      }
+    ]
+  },
+  {"id": "sep1", "name": "-", "kind": "separator"},
+  {"id": "high", "name": "High Priority", "kind": "item", "color_id": "dark-red", "badge_id": "high-priority"},
+  {"id": "normal", "name": "Normal Priority", "kind": "item", "color_id": "dark-lemon", "badge_id": "normal-priority"},
+  {"id": "low", "name": "Low Priority", "kind": "item", "color_id": "dark-blue", "badge_id": "low-priority"},
+  {"id": "planned", "name": "Planned Work", "kind": "item", "color_id": "light-gray", "badge_id": "planned"},
+  {"id": "half", "name": "Half-Done Work", "kind": "item", "color_id": "dark-blue", "badge_id": "half-done"},
+  {"id": "done", "name": "Done Work", "kind": "item", "color_id": "dark-green", "badge_id": "done"},
+  {"id": "approved", "name": "Approved", "kind": "item", "color_id": "dark-azure", "badge_id": "approved"},
+  {"id": "pending", "name": "Pending", "kind": "item", "color_id": "dark-lemon", "badge_id": "pending"},
+  {"id": "rejected", "name": "Rejected", "kind": "item", "color_id": "dark-red", "badge_id": "rejected"},
+  {"id": "sep2", "name": "-", "kind": "separator"},
+  {"id": "work", "name": "Work Files", "kind": "item", "color_id": "dark-brown", "badge_id": "work"},
+  {"id": "private", "name": "Private Files", "kind": "item", "color_id": "dark-violet", "badge_id": "private"},
+  {"id": "important", "name": "Important Files", "kind": "item", "color_id": "dark-orange", "badge_id": "important"},
+  {"id": "temp", "name": "Temp Files", "kind": "item", "color_id": "dark-gray", "badge_id": "temp"},
+  {"id": "sep3", "name": "-", "kind": "separator"},
+  {"id": "suggest", "name": "Suggest Folder Icon…", "kind": "item", "corner_text": "SUGGEST"},
+  {"id": "open-app", "name": "Open Folder Icon Builder…", "kind": "item", "corner_text": "OPEN"}
+]

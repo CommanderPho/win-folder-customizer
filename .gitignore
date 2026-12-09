@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.ico
+!src/folder_icon_builder/resources/**
+menu_preview.txt
+.DS_Store
+*.db

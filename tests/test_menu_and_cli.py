@@ -1,0 +1,38 @@
+from folder_icon_builder.cli import build_parser
+from folder_icon_builder.shell.menu_model import default_menu, iter_leaf_items, load_menu, save_menu
+from folder_icon_builder.shell.registry import export_menu_preview
+
+
+def test_default_menu_has_colors_and_status():
+    menu = default_menu()
+    names = [m.name for m in menu]
+    assert "Colors" in names
+    leaves = iter_leaf_items(menu)
+    ids = {item.id for _, item in leaves}
+    assert "high" in ids
+    assert "c-dark-red" in ids or any(i.startswith("c-dark-") for i in ids)
+
+
+def test_menu_roundtrip(tmp_path):
+    path = tmp_path / "menu.json"
+    menu = default_menu()
+    save_menu(menu, path)
+    loaded = load_menu(path)
+    assert loaded[0].name == menu[0].name
+
+
+def test_menu_preview(tmp_path):
+    out = tmp_path / "preview.txt"
+    export_menu_preview(out)
+    text = out.read_text(encoding="utf-8")
+    assert "Mark Folder" in text
+    assert "Colors" in text
+
+
+def test_cli_parser():
+    parser = build_parser()
+    args = parser.parse_args(["suggest", "--path", "/tmp/foo"])
+    assert args.cmd == "suggest"
+    args = parser.parse_args(["apply", "--path", "/tmp/a", "--color", "dark-red", "--badge", "done"])
+    assert args.color == "dark-red"
+    assert args.badge == "done"
