@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from folder_icon_builder.shell.menu_model import MenuItem, load_menu, save_menu
+from folder_icon_builder.ui.app_icon import ensure_shell_icon_file
 
 ROOT_VERB = "FolderIconBuilder"
 MENU_TITLE = "Mark Folder"
@@ -39,6 +40,7 @@ def install_context_menu(
     items = menu if menu is not None else load_menu()
     save_menu(items)
     cmd_base = launcher or _python_launcher()
+    icon_path = str(ensure_shell_icon_file())
     written: list[str] = []
 
     # Remove prior install first for a clean tree
@@ -52,6 +54,7 @@ def install_context_menu(
             winreg.SetValueEx(key, "MUIVerb", 0, winreg.REG_SZ, MENU_TITLE)
             winreg.SetValueEx(key, "SubCommands", 0, winreg.REG_SZ, "")
             winreg.SetValueEx(key, "Position", 0, winreg.REG_SZ, "Bottom")
+            winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, icon_path)
             # Extended subcommands live under shell\
         written.append(root)
         _write_cascade(winreg, rf"{root}\shell", items, cmd_base, written)
@@ -60,7 +63,7 @@ def install_context_menu(
         suggest = rf"Software\Classes\{class_name}\shell\{ROOT_VERB}Suggest"
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, suggest) as key:
             winreg.SetValueEx(key, "MUIVerb", 0, winreg.REG_SZ, "Suggest Folder Icon")
-            winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, "shell32.dll,4")
+            winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, icon_path)
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, suggest + r"\command") as key:
             winreg.SetValueEx(
                 key,

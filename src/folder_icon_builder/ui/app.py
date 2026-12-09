@@ -18,6 +18,9 @@ def _ensure_app() -> QApplication:
         app.setApplicationName("Folder Icon Builder")
         app.setOrganizationName("FolderIconBuilder")
         app.setStyleSheet(APP_STYLE)
+        from folder_icon_builder.ui.app_icon import qicon
+
+        app.setWindowIcon(qicon())
     return app  # type: ignore[return-value]
 
 
@@ -25,9 +28,11 @@ def run_app(folders: list[str] | None = None) -> int:
     app = _ensure_app()
     from folder_icon_builder.core.seed import ensure_builtin_pack
     from folder_icon_builder.ui.main_window import MainWindow
+    from folder_icon_builder.ui.tray import create_tray
 
     ensure_builtin_pack()
     win = MainWindow(folders=folders or [])
+    create_tray(win)
     win.show()
     return app.exec()
 

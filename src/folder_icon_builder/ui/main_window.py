@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QCloseEvent, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -45,6 +45,7 @@ from folder_icon_builder.core.ico import save_ico
 from folder_icon_builder.core.packs import import_pack, list_pack_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
 from folder_icon_builder.paths import composed_icon_dir
+from folder_icon_builder.ui.app_icon import qicon
 from folder_icon_builder.ui.folder_list import FolderDropList
 from folder_icon_builder.ui.preview import IconPreview, pil_to_qpixmap
 
@@ -53,12 +54,28 @@ class MainWindow(QMainWindow):
     def __init__(self, folders: list[str] | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Folder Icon Builder")
+        self.setWindowIcon(qicon())
         self.resize(1180, 760)
         self._recipe = IconRecipe(color_id=DEFAULT_COLOR.id)
+        self.tray = None
+        self.allow_close = False
         self._build()
         for f in folders or []:
             self._add_folder(Path(f))
         self._refresh_history()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.tray is not None and not self.allow_close:
+            event.ignore()
+            self.hide()
+            self.tray.icon.showMessage(
+                "Folder Icon Builder",
+                "Still running in the system tray. Choose Exit to quit.",
+                self.windowIcon(),
+                2500,
+            )
+            return
+        event.accept()
 
     def _build(self) -> None:
         root = QWidget()
