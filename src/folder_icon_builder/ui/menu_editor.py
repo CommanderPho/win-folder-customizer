@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -26,9 +26,14 @@ from PySide6.QtWidgets import (
 
 from folder_icon_builder.core.badges import BUILTIN_BADGES, render_badge
 from folder_icon_builder.core.colors import FOLDER_COLORS
+from folder_icon_builder.core.compose import IconRecipe, compose_folder_icon
+from folder_icon_builder.shell.menu_icons import menu_item_to_recipe
 from folder_icon_builder.shell.menu_model import MenuItem, default_menu, load_menu, save_menu
 from folder_icon_builder.shell.registry import install_context_menu
+from folder_icon_builder.ui.app_icon import qicon
 from folder_icon_builder.ui.preview import pil_to_qpixmap
+
+_TREE_ICON_SIZE = 28
 
 
 class MenuEditorDialog(QDialog):
@@ -37,6 +42,7 @@ class MenuEditorDialog(QDialog):
         self.setWindowTitle("Mark Folder menu")
         self.resize(900, 620)
         self._items = load_menu()
+        self._icon_cache: dict[str, QIcon] = {}
         self._build()
         self._reload_tree()
 
@@ -50,6 +56,7 @@ class MenuEditorDialog(QDialog):
         left_l.addWidget(QLabel("Menu Items:"))
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
+        self.tree.setIconSize(QSize(_TREE_ICON_SIZE, _TREE_ICON_SIZE))
         self.tree.currentItemChanged.connect(self._on_select)
         left_l.addWidget(self.tree, 1)
         split.addWidget(left)
@@ -114,16 +121,42 @@ class MenuEditorDialog(QDialog):
         install_btn.clicked.connect(self._save_install)
         layout.addWidget(box)
 
+    def _icon_for_node(self, node: MenuItem) -> QIcon:
+        if node.kind == "separator" or node.kind == "category" or node.children:
+            return QIcon()
+        if node.id in {"suggest", "open-app"} or (node.corner_text or "") in {"SUGGEST", "OPEN"}:
+            return qicon()
+        recipe = menu_item_to_recipe(node)
+        if recipe is None:
+            return QIcon()
+        # Cache by recipe content at preview size (fingerprint includes size)
+        preview = IconRecipe(
+            color_id=recipe.color_id,
+            overlay=recipe.overlay,
+            corner_badge=recipe.corner_badge,
+            size=_TREE_ICON_SIZE,
+            label=recipe.label,
+        )
+        key = preview.fingerprint()
+        cached = self._icon_cache.get(key)
+        if cached is not None:
+            return cached
+        icon = QIcon(pil_to_qpixmap(compose_folder_icon(preview)))
+        self._icon_cache[key] = icon
+        return icon
+
+    def _apply_tree_icon(self, item: QTreeWidgetItem, node: MenuItem) -> None:
+        item.setIcon(0, self._icon_for_node(node))
+
     def _reload_tree(self) -> None:
         self.tree.clear()
 
         def add_nodes(parent: QTreeWidgetItem | QTreeWidget, nodes: list[MenuItem]) -> None:
             for node in nodes:
-                if isinstance(parent, QTreeWidget):
-                    item = QTreeWidgetItem(parent, [node.name if node.kind != "separator" else "────────"])
-                else:
-                    item = QTreeWidgetItem(parent, [node.name if node.kind != "separator" else "────────"])
+                label = node.name if node.kind != "separator" else "────────"
+                item = QTreeWidgetItem(parent, [label])
                 item.setData(0, Qt.ItemDataRole.UserRole, node)
+                self._apply_tree_icon(item, node)
                 if node.children:
                     add_nodes(item, node.children)
                     item.setExpanded(True)
@@ -160,12 +193,16 @@ class MenuEditorDialog(QDialog):
         node.color_id = self.color_combo.currentData()
         node.category_without_icon = self.no_icon.isChecked()
         item.setText(0, node.name if node.kind != "separator" else "────────")
+        self._apply_tree_icon(item, node)
 
     def _on_badge(self, list_item: QListWidgetItem) -> None:
         node = self._current_menu_item()
+        item = self.tree.currentItem()
         if node is None or node.kind == "separator":
             return
         node.badge_id = list_item.data(Qt.ItemDataRole.UserRole)
+        if item is not None:
+            self._apply_tree_icon(item, node)
 
     def _siblings_and_index(self) -> tuple[list[MenuItem], int] | None:
         item = self.tree.currentItem()

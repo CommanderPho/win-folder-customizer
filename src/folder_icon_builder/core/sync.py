@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from folder_icon_builder.core.compose import IconRecipe, compose_folder_icon
+from folder_icon_builder.core.compose import IconRecipe
 from folder_icon_builder.core.database import (
     connect,
     find_marks_by_relative,
@@ -15,8 +15,7 @@ from folder_icon_builder.core.database import (
     upsert_hierarchy_root,
 )
 from folder_icon_builder.core.desktop_ini import ApplyResult, apply_folder_icon
-from folder_icon_builder.core.ico import save_ico
-from folder_icon_builder.paths import composed_icon_dir
+from folder_icon_builder.core.ico_cache import ensure_composed_ico
 
 
 @dataclass(slots=True)
@@ -54,15 +53,6 @@ def register_hierarchy(label: str, root: Path | str) -> None:
         conn.close()
 
 
-def _ensure_ico(recipe: IconRecipe) -> Path:
-    fp = recipe.fingerprint()
-    out = composed_icon_dir() / f"{fp}.ico"
-    if not out.is_file():
-        img = compose_folder_icon(recipe)
-        save_ico(img, out)
-    return out
-
-
 def reapply_to_root(
     target_root: Path | str,
     *,
@@ -94,7 +84,7 @@ def reapply_to_root(
             if dry_run:
                 results.append(SyncResult(rel, dest, True, f"Would apply {recipe.fingerprint()}"))
                 continue
-            ico = Path(mark.ico_path) if mark.ico_path and Path(mark.ico_path).is_file() else _ensure_ico(recipe)
+            ico = Path(mark.ico_path) if mark.ico_path and Path(mark.ico_path).is_file() else ensure_composed_ico(recipe)
             applied = apply_folder_icon(dest, ico)
             if applied.ok:
                 record_folder_mark(
@@ -130,7 +120,7 @@ def match_and_apply_by_name(
         recipe = IconRecipe.from_dict(json.loads(mark.recipe_json))
         if dry_run:
             return SyncResult(target.name, target, True, f"Would apply {recipe.fingerprint()}")
-        ico = Path(mark.ico_path) if mark.ico_path and Path(mark.ico_path).is_file() else _ensure_ico(recipe)
+        ico = Path(mark.ico_path) if mark.ico_path and Path(mark.ico_path).is_file() else ensure_composed_ico(recipe)
         result = apply_folder_icon(target, ico)
         if result.ok:
             record_folder_mark(

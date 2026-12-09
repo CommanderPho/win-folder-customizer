@@ -8,17 +8,16 @@ import sys
 from pathlib import Path
 
 from folder_icon_builder import __version__
-from folder_icon_builder.core.compose import IconRecipe, OverlaySpec, compose_folder_icon
+from folder_icon_builder.core.compose import IconRecipe, OverlaySpec
 from folder_icon_builder.core.corner_badge import CornerBadgeConfig
 from folder_icon_builder.core.database import connect, list_marks, record_folder_mark
 from folder_icon_builder.core.desktop_ini import apply_folder_icon, apply_to_tree, clear_folder_icon
 from folder_icon_builder.core.extract import extract_folder_icon, register_extracted_icon
-from folder_icon_builder.core.ico import save_ico
+from folder_icon_builder.core.ico_cache import ensure_composed_ico
 from folder_icon_builder.core.pack_download import download_free_packs
 from folder_icon_builder.core.packs import import_pack, list_pack_icons, list_packs
 from folder_icon_builder.core.suggestions import suggest_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
-from folder_icon_builder.paths import composed_icon_dir
 from folder_icon_builder.shell.menu_model import load_menu
 from folder_icon_builder.shell.registry import (
     export_menu_preview,
@@ -44,15 +43,8 @@ def _recipe_from_spec(spec: dict) -> IconRecipe:
     )
 
 
-def _compose_and_store(recipe: IconRecipe) -> Path:
-    out = composed_icon_dir() / f"{recipe.fingerprint()}.ico"
-    if not out.is_file():
-        save_ico(compose_folder_icon(recipe), out)
-    return out
-
-
 def _apply_recipe(folder: Path, recipe: IconRecipe, *, recursive: bool = False) -> int:
-    ico = _compose_and_store(recipe)
+    ico = ensure_composed_ico(recipe)
     if recursive:
         results = apply_to_tree(folder, ico)
         ok = all(r.ok for r in results)

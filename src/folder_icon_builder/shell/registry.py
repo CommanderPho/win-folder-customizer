@@ -12,6 +12,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from folder_icon_builder.shell.menu_icons import icon_for_menu_item
 from folder_icon_builder.shell.menu_model import MenuItem, load_menu, save_menu
 from folder_icon_builder.ui.app_icon import ensure_shell_icon_file
 
@@ -94,10 +95,12 @@ def _write_cascade(
         key_path = rf"{shell_key}\,{order:04d}_{item.id}"
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path) as key:
             winreg.SetValueEx(key, "MUIVerb", 0, winreg.REG_SZ, item.name)
-            if item.icon_path:
-                winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, item.icon_path)
-            elif item.kind == "category" or item.children:
+            if item.kind == "category" or item.children:
                 winreg.SetValueEx(key, "SubCommands", 0, winreg.REG_SZ, "")
+            else:
+                icon_value = icon_for_menu_item(item)
+                if icon_value:
+                    winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, icon_value)
         written.append(key_path)
 
         if item.kind == "category" or item.children:

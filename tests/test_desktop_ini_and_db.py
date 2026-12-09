@@ -109,7 +109,7 @@ def test_sync_reapply(tmp_path: Path, monkeypatch):
         lambda: tmp_path / "sync.db",
     )
     monkeypatch.setattr(
-        "folder_icon_builder.core.sync.composed_icon_dir",
+        "folder_icon_builder.core.ico_cache.composed_icon_dir",
         lambda: tmp_path / "composed",
     )
     (tmp_path / "composed").mkdir()
