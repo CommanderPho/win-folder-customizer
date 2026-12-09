@@ -53,7 +53,7 @@ from folder_icon_builder.ui.preview import IconPreview, pil_to_qpixmap
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, folders: list[str] | None = None) -> None:
+    def __init__(self, folders: list[str] | None = None, *, close_to_tray: bool = True) -> None:
         super().__init__()
         self.setWindowTitle("Folder Icon Builder")
         self.setWindowIcon(qicon())
@@ -61,13 +61,14 @@ class MainWindow(QMainWindow):
         self._recipe = IconRecipe(color_id=DEFAULT_COLOR.id)
         self.tray = None
         self.allow_close = False
+        self.close_to_tray = close_to_tray
         self._build()
         for f in folders or []:
             self._add_folder(Path(f))
         self._refresh_history()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.tray is not None and not self.allow_close:
+        if self.close_to_tray and self.tray is not None and not self.allow_close:
             event.ignore()
             self.hide()
             self.tray.icon.showMessage(

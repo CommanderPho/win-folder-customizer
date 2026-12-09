@@ -80,6 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = sub.add_parser("gui", help="Open the main window")
     g.add_argument("--folders", nargs="*", default=[], help="Pre-select folders")
+    g.add_argument(
+        "--no-close-to-tray",
+        action="store_true",
+        help="Quit when the main window is closed instead of keeping the app in the system tray",
+    )
 
     a = sub.add_parser("apply", help="Compose and apply an icon to a folder")
     a.add_argument("--path", required=True)
@@ -142,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "gui":
         from folder_icon_builder.ui.app import run_app
 
-        return run_app(folders=args.folders)
+        return run_app(folders=args.folders, close_to_tray=not args.no_close_to_tray)
 
     if args.cmd == "apply":
         recipe = _recipe_from_spec(

@@ -36,6 +36,8 @@ uv sync
 ```bash
 # Main studio
 uv run fib gui
+# Quit on window close instead of staying in the system tray
+uv run fib gui --no-close-to-tray
 
 # Suggest icons for a path
 uv run fib suggest --path "D:\Work\temp_project" --ui
