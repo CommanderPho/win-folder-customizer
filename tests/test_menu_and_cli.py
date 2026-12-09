@@ -43,3 +43,9 @@ def test_cli_parser():
     args = parser.parse_args(["extract", "--path", "/tmp/folder"])
     assert args.cmd == "extract"
     assert args.output is None
+    args = parser.parse_args(["gui"])
+    assert args.cmd == "gui"
+    assert args.no_close_to_tray is False
+    args = parser.parse_args(["gui", "--no-close-to-tray"])
+    assert args.cmd == "gui"
+    assert args.no_close_to_tray is True

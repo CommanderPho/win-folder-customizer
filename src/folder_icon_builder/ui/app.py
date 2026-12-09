@@ -24,14 +24,14 @@ def _ensure_app() -> QApplication:
     return app  # type: ignore[return-value]
 
 
-def run_app(folders: list[str] | None = None) -> int:
+def run_app(folders: list[str] | None = None, *, close_to_tray: bool = True) -> int:
     app = _ensure_app()
     from folder_icon_builder.core.seed import ensure_builtin_pack
     from folder_icon_builder.ui.main_window import MainWindow
     from folder_icon_builder.ui.tray import create_tray
 
     ensure_builtin_pack()
-    win = MainWindow(folders=folders or [])
+    win = MainWindow(folders=folders or [], close_to_tray=close_to_tray)
     create_tray(win)
     win.show()
     return app.exec()
