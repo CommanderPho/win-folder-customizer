@@ -652,7 +652,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Explorer menu",
-                f"Installed Mark Folder menu ({len(keys)} registry keys).\n"
+                f"Installed Customize Icon menu ({len(keys)} registry keys).\n"
                 "Right-click any folder in Explorer to use it.",
             )
         except RuntimeError as exc:

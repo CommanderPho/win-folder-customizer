@@ -39,7 +39,7 @@ _TREE_ICON_SIZE = 28
 class MenuEditorDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Mark Folder menu")
+        self.setWindowTitle("Customize Icon menu")
         self.resize(900, 620)
         self._items = load_menu()
         self._icon_cache: dict[str, QIcon] = {}
