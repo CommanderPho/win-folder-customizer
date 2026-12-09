@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -472,27 +473,50 @@ class MainWindow(QMainWindow):
             return
         ico = self._compose_ico()
         ok_n = 0
+        failures: list[str] = []
         conn = connect()
         try:
             for folder in folders:
+                folder_ok = False
                 if self.opt_sub.isChecked():
                     results = apply_to_tree(folder, ico, distributable=self.opt_dist.isChecked())
                     ok_n += sum(1 for r in results if r.ok)
+                    folder_ok = any(r.ok for r in results)
+                    for r in results:
+                        if not r.ok:
+                            failures.append(f"{r.folder}: {r.message}")
                 else:
                     result = apply_folder_icon(folder, ico, distributable=self.opt_dist.isChecked())
                     ok_n += int(result.ok)
-                record_folder_mark(
-                    conn,
-                    folder,
-                    fingerprint=self._recipe.fingerprint(),
-                    recipe=self._recipe.to_dict(),
-                    ico_path=ico,
-                    root=folder if self.opt_sub.isChecked() else folder.parent,
-                )
+                    folder_ok = result.ok
+                    if not result.ok:
+                        failures.append(f"{result.folder}: {result.message}")
+                if folder_ok:
+                    record_folder_mark(
+                        conn,
+                        folder,
+                        fingerprint=self._recipe.fingerprint(),
+                        recipe=self._recipe.to_dict(),
+                        ico_path=ico,
+                        root=folder if self.opt_sub.isChecked() else folder.parent,
+                    )
         finally:
             conn.close()
-        self.statusBar().showMessage(f"Applied to {ok_n} folder(s) · {ico.name}")
+
+        note = ""
+        if sys.platform != "win32" and ok_n:
+            note = " (Explorer refresh is Windows-only)"
+        self.statusBar().showMessage(f"Applied to {ok_n} folder(s) · {ico.name}{note}")
         self._refresh_history()
+        if ok_n == 0:
+            detail = "\n".join(failures) if failures else "No folders were updated."
+            QMessageBox.warning(self, "Apply failed", detail)
+        elif failures:
+            QMessageBox.warning(
+                self,
+                "Apply partially failed",
+                f"Updated {ok_n} folder(s), but some failed:\n" + "\n".join(failures[:12]),
+            )
 
     def _clear_icons(self) -> None:
         for folder in self._selected_folders():

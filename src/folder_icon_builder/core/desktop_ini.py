@@ -9,6 +9,11 @@ from pathlib import Path
 
 DESKTOP_INI = "desktop.ini"
 
+FILE_ATTRIBUTE_READONLY = 0x01
+FILE_ATTRIBUTE_HIDDEN = 0x02
+FILE_ATTRIBUTE_SYSTEM = 0x04
+FILE_ATTRIBUTE_NORMAL = 0x80
+
 
 @dataclass(slots=True)
 class ApplyResult:
@@ -23,44 +28,52 @@ def _is_windows() -> bool:
     return sys.platform == "win32"
 
 
-def _set_file_attrs(path: Path, hidden: bool = False, system: bool = False, readonly: bool = False) -> None:
-    if not _is_windows():
-        return
-    import ctypes
+def _attrs_mask(*, readonly: bool = False, hidden: bool = False, system: bool = False) -> int:
+    """Build a Win32 file-attribute mask.
 
-    FILE_ATTRIBUTE_NORMAL = 0x80
-    FILE_ATTRIBUTE_READONLY = 0x01
-    FILE_ATTRIBUTE_HIDDEN = 0x02
-    FILE_ATTRIBUTE_SYSTEM = 0x04
-    attrs = FILE_ATTRIBUTE_NORMAL
+    FILE_ATTRIBUTE_NORMAL is only valid alone (clear all special flags).
+    """
+    attrs = 0
     if readonly:
         attrs |= FILE_ATTRIBUTE_READONLY
     if hidden:
         attrs |= FILE_ATTRIBUTE_HIDDEN
     if system:
         attrs |= FILE_ATTRIBUTE_SYSTEM
-    ctypes.windll.kernel32.SetFileAttributesW(str(path), attrs)
+    if attrs == 0:
+        return FILE_ATTRIBUTE_NORMAL
+    return attrs
+
+
+def _set_file_attrs(path: Path, hidden: bool = False, system: bool = False, readonly: bool = False) -> None:
+    if not _is_windows():
+        return
+    import ctypes
+
+    attrs = _attrs_mask(readonly=readonly, hidden=hidden, system=system)
+    ok = ctypes.windll.kernel32.SetFileAttributesW(str(path), attrs)
+    if not ok:
+        err = ctypes.GetLastError()
+        raise OSError(err, f"SetFileAttributesW failed for {path} (error {err})")
 
 
 def _notify_shell(folder: Path | None = None) -> None:
     if not _is_windows():
         return
     import ctypes
-    from ctypes import wintypes
 
     SHCNE_ASSOCCHANGED = 0x08000000
+    SHCNE_ATTRIBUTES = 0x00000800
     SHCNE_UPDATEITEM = 0x00002000
     SHCNF_PATHW = 0x0005
     SHCNF_FLUSH = 0x1000
     shell32 = ctypes.windll.shell32
     shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, 0, None, None)
     if folder is not None:
-        shell32.SHChangeNotify(
-            SHCNE_UPDATEITEM,
-            SHCNF_PATHW | SHCNF_FLUSH,
-            wintypes.LPCWSTR(str(folder)),
-            None,
-        )
+        buf = ctypes.create_unicode_buffer(str(folder))
+        flags = SHCNF_PATHW | SHCNF_FLUSH
+        shell32.SHChangeNotify(SHCNE_ATTRIBUTES, flags, buf, None)
+        shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, buf, None)
 
 
 def _write_desktop_ini(folder: Path, icon_path: Path, *, relative: bool) -> Path:
@@ -103,9 +116,10 @@ def apply_folder_icon(
 ) -> ApplyResult:
     """Apply an .ico to a folder using desktop.ini.
 
-    When ``distributable`` is True (default), the folder gets the System
-    attribute and desktop.ini is Hidden+System so the icon travels with the
-    folder — matching Folder Marker's "Make customized folder distributable".
+    Explorer only honors folder ``desktop.ini`` icons when the folder has the
+    Read-only attribute. When ``distributable`` is True, the folder also gets
+    System and desktop.ini / foldericon.ico are Hidden+System so the icon
+    travels with the folder (Folder Marker–style).
     """
     folder_path = Path(folder).resolve()
     icon_path = Path(icon).resolve()
@@ -125,11 +139,15 @@ def apply_folder_icon(
                 _set_file_attrs(embedded, hidden=True, system=True)
 
         ini = _write_desktop_ini(folder_path, embedded, relative=copy_icon_into_folder)
-        if distributable and _is_windows():
+        if _is_windows():
             _set_file_attrs(ini, hidden=True, system=True)
-            _set_file_attrs(folder_path, system=True, readonly=True)
-        elif _is_windows():
-            _set_file_attrs(ini, hidden=True, system=True)
+            # Read-only is required for Explorer to read desktop.ini icons.
+            # System is the distributable/cross-machine marker.
+            _set_file_attrs(
+                folder_path,
+                readonly=True,
+                system=distributable,
+            )
 
         if notify:
             _notify_shell(folder_path)

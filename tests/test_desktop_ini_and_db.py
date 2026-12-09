@@ -2,12 +2,31 @@ from pathlib import Path
 
 from folder_icon_builder.core.compose import IconRecipe, OverlaySpec, compose_folder_icon
 from folder_icon_builder.core.database import connect, get_mark, record_folder_mark
-from folder_icon_builder.core.desktop_ini import apply_folder_icon, clear_folder_icon
+from folder_icon_builder.core.desktop_ini import (
+    FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_READONLY,
+    FILE_ATTRIBUTE_SYSTEM,
+    _attrs_mask,
+    apply_folder_icon,
+    clear_folder_icon,
+)
 from folder_icon_builder.core.extract import extract_folder_icon
 from folder_icon_builder.core.extract import read_icon_reference as extract_ref
 from folder_icon_builder.core.ico import save_ico
 from folder_icon_builder.core.suggestions import suggest_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
+
+
+def test_attrs_mask_clear_and_flags():
+    assert _attrs_mask() == FILE_ATTRIBUTE_NORMAL
+    assert _attrs_mask(readonly=False, hidden=False, system=False) == FILE_ATTRIBUTE_NORMAL
+    assert _attrs_mask(readonly=True) == FILE_ATTRIBUTE_READONLY
+    assert _attrs_mask(readonly=True, system=True) == (
+        FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM
+    )
+    # NORMAL must not be combined with other flags
+    assert _attrs_mask(readonly=True) & FILE_ATTRIBUTE_NORMAL == 0
+    assert _attrs_mask(readonly=True, system=True) & FILE_ATTRIBUTE_NORMAL == 0
 
 
 def test_apply_and_extract_roundtrip(tmp_path: Path, monkeypatch):
@@ -36,6 +55,24 @@ def test_apply_and_extract_roundtrip(tmp_path: Path, monkeypatch):
     cleared = clear_folder_icon(folder, notify=False)
     assert cleared.ok
     assert not (folder / "desktop.ini").exists()
+
+
+def test_apply_non_distributable_still_writes_files(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+
+    folder = tmp_path / "LocalOnly"
+    folder.mkdir()
+    ico = tmp_path / "icon.ico"
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-blue", size=64)), ico, sizes=(32, 48))
+
+    result = apply_folder_icon(folder, ico, distributable=False, notify=False)
+    assert result.ok
+    assert (folder / "desktop.ini").is_file()
+    assert (folder / "foldericon.ico").is_file()
+    text = (folder / "desktop.ini").read_text(encoding="utf-8")
+    assert "IconResource=" in text
+    assert "foldericon.ico" in text.replace("/", "\\")
 
 
 def test_database_and_suggestions(tmp_path: Path, monkeypatch):
