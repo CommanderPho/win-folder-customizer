@@ -1,4 +1,4 @@
-"""Apply / clear Windows folder icons via desktop.ini (distributable)."""
+"""Apply / clear Windows folder icons via desktop.ini."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DESKTOP_INI = "desktop.ini"
+FOLDER_ICON = "foldericon.ico"
 
 FILE_ATTRIBUTE_READONLY = 0x01
 FILE_ATTRIBUTE_HIDDEN = 0x02
@@ -57,6 +58,47 @@ def _set_file_attrs(path: Path, hidden: bool = False, system: bool = False, read
         raise OSError(err, f"SetFileAttributesW failed for {path} (error {err})")
 
 
+def _make_writable(path: Path) -> None:
+    """Clear Hidden/System/ReadOnly so Windows allows overwrite or delete.
+
+    After a distributable Apply, ``foldericon.ico`` and ``desktop.ini`` are marked
+    Hidden+System. Python's normal open/write then fails with Errno 13 until
+    those attributes are cleared (Clear Icon already did this; re-Apply must too).
+    """
+    if path.exists() and _is_windows():
+        _set_file_attrs(path, hidden=False, system=False, readonly=False)
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path``, clearing Windows special attrs first if needed."""
+    _make_writable(path)
+    try:
+        path.write_bytes(data)
+        return
+    except PermissionError:
+        # Dropbox / AV may still hold the file briefly; replace via a sibling temp.
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            _make_writable(tmp)
+            tmp.write_bytes(data)
+            _make_writable(path)
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                try:
+                    _make_writable(tmp)
+                    tmp.unlink()
+                except OSError:
+                    pass
+
+
+def _remove_file(path: Path) -> None:
+    if not path.exists():
+        return
+    _make_writable(path)
+    path.unlink()
+
+
 def _notify_shell(folder: Path | None = None) -> None:
     if not _is_windows():
         return
@@ -64,23 +106,30 @@ def _notify_shell(folder: Path | None = None) -> None:
 
     SHCNE_ASSOCCHANGED = 0x08000000
     SHCNE_ATTRIBUTES = 0x00000800
+    SHCNE_UPDATEDIR = 0x00001000
     SHCNE_UPDATEITEM = 0x00002000
+    SHCNE_UPDATEIMAGE = 0x00008000
     SHCNF_PATHW = 0x0005
     SHCNF_FLUSH = 0x1000
     shell32 = ctypes.windll.shell32
     shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, 0, None, None)
     if folder is not None:
-        buf = ctypes.create_unicode_buffer(str(folder))
         flags = SHCNF_PATHW | SHCNF_FLUSH
-        shell32.SHChangeNotify(SHCNE_ATTRIBUTES, flags, buf, None)
-        shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, buf, None)
+        folder_buf = ctypes.create_unicode_buffer(str(folder))
+        shell32.SHChangeNotify(SHCNE_ATTRIBUTES, flags, folder_buf, None)
+        shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, folder_buf, None)
+        shell32.SHChangeNotify(SHCNE_UPDATEIMAGE, flags, folder_buf, None)
+        parent = folder.parent
+        if parent != folder:
+            parent_buf = ctypes.create_unicode_buffer(str(parent))
+            shell32.SHChangeNotify(SHCNE_UPDATEDIR, flags, parent_buf, None)
+            shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, parent_buf, None)
 
 
 def _write_desktop_ini(folder: Path, icon_path: Path, *, relative: bool) -> Path:
     ini = folder / DESKTOP_INI
     # Clear read-only/hidden so we can rewrite
-    if ini.exists() and _is_windows():
-        _set_file_attrs(ini, hidden=False, system=False, readonly=False)
+    _make_writable(ini)
 
     if relative:
         try:
@@ -90,8 +139,9 @@ def _write_desktop_ini(folder: Path, icon_path: Path, *, relative: bool) -> Path
     else:
         icon_ref = str(icon_path)
 
-    # Use forward-slash-safe Windows path
-    icon_ref = icon_ref.replace("/", "\\")
+    # Explorer expects backslashes; keep native separators off Windows for tests.
+    if _is_windows():
+        icon_ref = icon_ref.replace("/", "\\")
     content = (
         "[.ShellClassInfo]\r\n"
         f"IconResource={icon_ref},0\r\n"
@@ -110,16 +160,23 @@ def apply_folder_icon(
     folder: Path | str,
     icon: Path | str,
     *,
-    distributable: bool = True,
-    copy_icon_into_folder: bool = True,
+    distributable: bool = False,
+    copy_icon_into_folder: bool | None = None,
     notify: bool = True,
 ) -> ApplyResult:
     """Apply an .ico to a folder using desktop.ini.
 
     Explorer only honors folder ``desktop.ini`` icons when the folder has the
-    Read-only attribute. When ``distributable`` is True, the folder also gets
-    System and desktop.ini / foldericon.ico are Hidden+System so the icon
-    travels with the folder (Folder Marker–style).
+    Read-only attribute.
+
+    Default (``distributable=False``) is local-only: ``desktop.ini`` points at the
+    absolute icon path (usually the composed cache) and the folder is Read-only.
+    That avoids writing Hidden+System ``foldericon.ico`` into the target folder,
+    which breaks re-Apply and fights sync tools like Dropbox.
+
+    When ``distributable`` is True, the icon is copied in as ``foldericon.ico``,
+    paths are relative, both files are Hidden+System, and the folder also gets
+    the System attribute so the customization travels with the folder.
     """
     folder_path = Path(folder).resolve()
     icon_path = Path(icon).resolve()
@@ -128,21 +185,28 @@ def apply_folder_icon(
     if not icon_path.is_file():
         return ApplyResult(folder_path, icon_path, False, "Icon file not found")
 
+    embed = distributable if copy_icon_into_folder is None else copy_icon_into_folder
+
     try:
         embedded = icon_path
-        if copy_icon_into_folder:
-            dest = folder_path / "foldericon.ico"
+        if embed:
+            dest = folder_path / FOLDER_ICON
             if dest.resolve() != icon_path:
-                dest.write_bytes(icon_path.read_bytes())
+                # Must clear Hidden+System from a prior apply before overwrite.
+                _write_bytes(dest, icon_path.read_bytes())
             embedded = dest
             if _is_windows():
                 _set_file_attrs(embedded, hidden=True, system=True)
+        else:
+            # Drop a leftover distributable embed so re-Apply / Clear stay clean.
+            _remove_file(folder_path / FOLDER_ICON)
 
-        ini = _write_desktop_ini(folder_path, embedded, relative=copy_icon_into_folder)
+        ini = _write_desktop_ini(folder_path, embedded, relative=embed)
         if _is_windows():
+            # desktop.ini is Hidden+System so Explorer treats it as shell metadata.
             _set_file_attrs(ini, hidden=True, system=True)
             # Read-only is required for Explorer to read desktop.ini icons.
-            # System is the distributable/cross-machine marker.
+            # System on the folder is only for distributable/cross-machine copies.
             _set_file_attrs(
                 folder_path,
                 readonly=True,
@@ -161,16 +225,10 @@ def clear_folder_icon(folder: Path | str, *, notify: bool = True) -> ApplyResult
     if not folder_path.is_dir():
         return ApplyResult(folder_path, None, False, "Not a directory")
     ini = folder_path / DESKTOP_INI
-    embedded = folder_path / "foldericon.ico"
+    embedded = folder_path / FOLDER_ICON
     try:
-        if ini.exists():
-            if _is_windows():
-                _set_file_attrs(ini, hidden=False, system=False, readonly=False)
-            ini.unlink()
-        if embedded.exists():
-            if _is_windows():
-                _set_file_attrs(embedded, hidden=False, system=False, readonly=False)
-            embedded.unlink()
+        _remove_file(ini)
+        _remove_file(embedded)
         if _is_windows():
             _set_file_attrs(folder_path, system=False, readonly=False)
         if notify:
@@ -184,7 +242,7 @@ def apply_to_tree(
     root: Path | str,
     icon: Path | str,
     *,
-    distributable: bool = True,
+    distributable: bool = False,
     include_root: bool = True,
 ) -> list[ApplyResult]:
     root_path = Path(root).resolve()

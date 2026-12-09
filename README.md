@@ -9,7 +9,7 @@ Inspired by Folder Marker’s workflow, [BadgeKit](https://badgekit.apps.grok.bo
 ## Features
 
 - **Compose** colored folder icons with glyph overlays (position / scale / offset) and BadgeKit corner badges (circle, rounded rect, pill, ribbon, banner, notch)
-- **Apply / clear** icons via `desktop.ini` + distributable System attributes (cross-machine portable)
+- **Apply / clear** icons via `desktop.ini` (local by default; optional distributable System attributes)
 - **Extract** custom icons already on folders into app data (and the **Extracted** pack + DB)
 - **Track** every apply in a local SQLite database (recipe fingerprint, relative path, history)
 - **Sync** the same icon choices onto another copy of a hierarchy

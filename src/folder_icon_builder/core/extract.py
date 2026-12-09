@@ -26,6 +26,7 @@ _ICON_FILE_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 @dataclass(slots=True)
@@ -36,6 +37,18 @@ class ExtractedIcon:
     index: int
     ok: bool
     message: str
+
+
+def _resolve_icon_path(raw: str, folder_path: Path) -> Path:
+    """Resolve IconResource/IconFile paths from desktop.ini (Windows or POSIX)."""
+    cleaned = raw.strip().strip('"')
+    if _WIN_ABS_RE.match(cleaned) or cleaned.startswith("\\\\"):
+        return Path(cleaned)
+    normalized = cleaned.replace("\\", "/")
+    path = Path(normalized)
+    if path.is_absolute():
+        return path
+    return (folder_path / path).resolve()
 
 
 def read_icon_reference(folder: Path | str) -> tuple[Path | None, int]:
@@ -52,17 +65,12 @@ def read_icon_reference(folder: Path | str) -> tuple[Path | None, int]:
     if match:
         raw = match.group("path").strip().strip('"')
         index = int(match.group("index") or 0)
-        path = Path(raw)
-        if not path.is_absolute():
-            path = (folder_path / path).resolve()
-        return path, index
+        return _resolve_icon_path(raw, folder_path), index
 
     match = _ICON_FILE_RE.search(text)
     if match:
         raw = match.group("path").strip().strip('"')
-        path = Path(raw)
-        if not path.is_absolute():
-            path = (folder_path / path).resolve()
+        path = _resolve_icon_path(raw, folder_path)
         # IconIndex
         idx_match = re.search(r"^\s*IconIndex\s*=\s*(-?\d+)", text, re.I | re.M)
         index = int(idx_match.group(1)) if idx_match else 0
@@ -76,10 +84,8 @@ def read_icon_reference(folder: Path | str) -> tuple[Path | None, int]:
             section = parser[".ShellClassInfo"]
             if "IconResource" in section:
                 parts = section["IconResource"].split(",")
-                path = Path(parts[0].strip())
+                path = _resolve_icon_path(parts[0].strip(), folder_path)
                 index = int(parts[1]) if len(parts) > 1 else 0
-                if not path.is_absolute():
-                    path = (folder_path / path).resolve()
                 return path, index
     except configparser.Error:
         pass

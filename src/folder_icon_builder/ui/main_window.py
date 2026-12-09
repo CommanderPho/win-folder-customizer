@@ -280,7 +280,11 @@ class MainWindow(QMainWindow):
         opts = QGroupBox("Options")
         opts_l = QVBoxLayout(opts)
         self.opt_dist = QCheckBox("Make customized folder distributable")
-        self.opt_dist.setChecked(True)
+        self.opt_dist.setChecked(False)
+        self.opt_dist.setToolTip(
+            "Copy the icon into the folder and set System attributes so it travels "
+            "with the folder. Off by default — better for Dropbox/synced folders."
+        )
         self.opt_sub = QCheckBox("Apply selected icon for all subfolders")
         opts_l.addWidget(self.opt_dist)
         opts_l.addWidget(self.opt_sub)

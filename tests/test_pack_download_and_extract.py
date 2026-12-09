@@ -71,7 +71,7 @@ def test_extract_defaults_to_program_data_and_registers(tmp_path: Path, monkeypa
     folder.mkdir()
     ico = tmp_path / "source.ico"
     save_ico(compose_folder_icon(IconRecipe(color_id="dark-teal", size=64)), ico, sizes=(32, 48))
-    assert apply_folder_icon(folder, ico, distributable=True, notify=False).ok
+    assert apply_folder_icon(folder, ico, notify=False).ok
 
     result = extract_folder_icon(folder)
     assert result.ok
