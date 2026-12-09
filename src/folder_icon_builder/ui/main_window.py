@@ -45,6 +45,7 @@ from folder_icon_builder.core.ico import save_ico
 from folder_icon_builder.core.packs import import_pack, list_pack_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
 from folder_icon_builder.paths import composed_icon_dir
+from folder_icon_builder.ui.folder_list import FolderDropList
 from folder_icon_builder.ui.preview import IconPreview, pil_to_qpixmap
 
 
@@ -85,11 +86,16 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Horizontal)
         outer.addWidget(split, 1)
 
-        # Left: folders
+        # Left: folders (Explorer drag-and-drop)
         left = QWidget()
         left_l = QVBoxLayout(left)
-        left_l.addWidget(QLabel("Folders"))
-        self.folder_list = QListWidget()
+        folders_label = QLabel("Folders")
+        folders_hint = QLabel("Drag folders from Explorer")
+        folders_hint.setObjectName("Subtitle")
+        left_l.addWidget(folders_label)
+        left_l.addWidget(folders_hint)
+        self.folder_list = FolderDropList()
+        self.folder_list.foldersDropped.connect(self._on_folders_dropped)
         left_l.addWidget(self.folder_list, 1)
         row = QHBoxLayout()
         add_btn = QPushButton("+ Add")
@@ -310,10 +316,25 @@ class MainWindow(QMainWindow):
     def _add_folder(self, path: Path) -> None:
         if not path.is_dir():
             return
+        resolved = str(path.resolve())
         for i in range(self.folder_list.count()):
-            if self.folder_list.item(i).text() == str(path):
+            if self.folder_list.item(i).text() == resolved:
                 return
-        self.folder_list.addItem(str(path.resolve()))
+        self.folder_list.addItem(resolved)
+
+    def _on_folders_dropped(self, paths: list[str]) -> None:
+        added = 0
+        for raw in paths:
+            path = Path(raw)
+            before = self.folder_list.count()
+            self._add_folder(path)
+            if self.folder_list.count() > before:
+                added += 1
+        if added:
+            self.statusBar().showMessage(f"Added {added} folder(s) from drop")
+            self.folder_list.viewport().update()
+        else:
+            self.statusBar().showMessage("No new folders in drop (files ignored; duplicates skipped)")
 
     def _browse_add(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Add folder")
