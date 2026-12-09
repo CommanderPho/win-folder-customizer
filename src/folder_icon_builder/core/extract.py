@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import re
 import shutil
 from dataclasses import dataclass
@@ -10,7 +11,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from folder_icon_builder.core.compose import IconRecipe, OverlaySpec
+from folder_icon_builder.core.database import connect, record_folder_mark
 from folder_icon_builder.core.ico import png_to_ico, save_ico
+from folder_icon_builder.core.packs import _write_manifest, packs_root
+from folder_icon_builder.paths import extracted_icon_dir
 
 _ICON_RESOURCE_RE = re.compile(
     r"^\s*IconResource\s*=\s*(?P<path>.+?)(?:,\s*(?P<index>-?\d+))?\s*$",
@@ -20,6 +25,7 @@ _ICON_FILE_RE = re.compile(
     r"^\s*IconFile\s*=\s*(?P<path>.+?)\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 @dataclass(slots=True)
@@ -80,6 +86,13 @@ def read_icon_reference(folder: Path | str) -> tuple[Path | None, int]:
     return None, 0
 
 
+def default_extract_path(folder: Path | str) -> Path:
+    folder_path = Path(folder).resolve()
+    safe = _SAFE_NAME_RE.sub("_", folder_path.name).strip("._") or "folder"
+    digest = hashlib.sha1(str(folder_path).encode("utf-8")).hexdigest()[:10]
+    return extracted_icon_dir() / f"{safe}_{digest}.ico"
+
+
 def extract_folder_icon(
     folder: Path | str,
     dest: Path | str | None = None,
@@ -100,7 +113,7 @@ def extract_folder_icon(
     if not source.is_file():
         return ExtractedIcon(folder_path, source, None, index, False, f"Icon missing: {source}")
 
-    out = Path(dest) if dest else Path.cwd() / f"{folder_path.name}.ico"
+    out = Path(dest) if dest else default_extract_path(folder_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -115,3 +128,41 @@ def extract_folder_icon(
         return ExtractedIcon(folder_path, source, out, index, True, "Extracted")
     except OSError as exc:
         return ExtractedIcon(folder_path, source, None, index, False, str(exc))
+
+
+def add_to_extracted_pack(ico_path: Path | str, *, display_name: str | None = None) -> Path:
+    """Copy an extracted .ico into packs/Extracted and refresh its manifest."""
+    src = Path(ico_path)
+    pack_dir = packs_root() / "Extracted"
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    stem = display_name or src.stem
+    safe = _SAFE_NAME_RE.sub("_", stem).strip("._") or src.stem
+    dest = pack_dir / f"{safe}.ico"
+    if src.resolve() != dest.resolve():
+        shutil.copy2(src, dest)
+    _write_manifest(pack_dir, "Extracted")
+    return dest
+
+
+def register_extracted_icon(result: ExtractedIcon) -> None:
+    """Record extract in the DB and Extracted pack library."""
+    if not result.ok or result.saved_as is None:
+        return
+    add_to_extracted_pack(result.saved_as, display_name=result.saved_as.stem)
+    recipe = IconRecipe(
+        color_id="default-yellow",
+        overlay=OverlaySpec(image_path=str(result.saved_as), scale=0.55),
+        label=f"extracted:{result.folder.name}",
+    )
+    conn = connect()
+    try:
+        record_folder_mark(
+            conn,
+            result.folder,
+            fingerprint=recipe.fingerprint(),
+            recipe=recipe.to_dict(),
+            ico_path=result.saved_as,
+            notes="extracted",
+        )
+    finally:
+        conn.close()

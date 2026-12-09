@@ -36,3 +36,10 @@ def test_cli_parser():
     args = parser.parse_args(["apply", "--path", "/tmp/a", "--color", "dark-red", "--badge", "done"])
     assert args.color == "dark-red"
     assert args.badge == "done"
+    args = parser.parse_args(["packs", "download", "--force"])
+    assert args.cmd == "packs"
+    assert args.packs_cmd == "download"
+    assert args.force is True
+    args = parser.parse_args(["extract", "--path", "/tmp/folder"])
+    assert args.cmd == "extract"
+    assert args.output is None

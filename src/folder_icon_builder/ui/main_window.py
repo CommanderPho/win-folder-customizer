@@ -40,13 +40,14 @@ from folder_icon_builder.core.corner_badge import (
 )
 from folder_icon_builder.core.database import connect, list_marks, record_folder_mark
 from folder_icon_builder.core.desktop_ini import apply_folder_icon, apply_to_tree, clear_folder_icon
-from folder_icon_builder.core.extract import extract_folder_icon
+from folder_icon_builder.core.extract import extract_folder_icon, register_extracted_icon
 from folder_icon_builder.core.ico import save_ico
 from folder_icon_builder.core.packs import import_pack, list_pack_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
 from folder_icon_builder.paths import composed_icon_dir
 from folder_icon_builder.ui.app_icon import qicon
 from folder_icon_builder.ui.folder_list import FolderDropList
+from folder_icon_builder.ui.pack_download_worker import start_pack_download
 from folder_icon_builder.ui.preview import IconPreview, pil_to_qpixmap
 
 
@@ -235,11 +236,15 @@ class MainWindow(QMainWindow):
         pack_btns = QHBoxLayout()
         import_btn = QPushButton("Import Pack…")
         import_btn.clicked.connect(self._import_pack)
+        self.download_packs_btn = QPushButton("Download free packs")
+        self.download_packs_btn.clicked.connect(self._download_free_packs)
         refresh_btn = QPushButton("Refresh")
         refresh_btn.clicked.connect(self._refresh_packs)
         pack_btns.addWidget(import_btn)
+        pack_btns.addWidget(self.download_packs_btn)
         pack_btns.addWidget(refresh_btn)
         packs_l.addLayout(pack_btns)
+        self._pack_download_thread = None
         self.pack_list = QListWidget()
         self.pack_list.setViewMode(QListWidget.ViewMode.IconMode)
         self.pack_list.setIconSize(pil_to_qpixmap(render_badge("star", 48)).size())
@@ -501,11 +506,12 @@ class MainWindow(QMainWindow):
             if not path:
                 return
             folders = [Path(path)]
-        dest, _ = QFileDialog.getSaveFileName(self, "Save icon", f"{folders[0].name}.ico", "Icon (*.ico)")
-        if not dest:
-            return
-        result = extract_folder_icon(folders[0], dest)
+            self._add_folder(folders[0])
+        result = extract_folder_icon(folders[0])
         if result.ok:
+            register_extracted_icon(result)
+            self._refresh_packs()
+            self._refresh_history()
             self.statusBar().showMessage(f"Extracted → {result.saved_as}")
         else:
             QMessageBox.warning(self, "Extract failed", result.message)
@@ -531,6 +537,31 @@ class MainWindow(QMainWindow):
         dest = import_pack(path)
         self.statusBar().showMessage(f"Imported pack → {dest}")
         self._refresh_packs()
+
+    def _download_free_packs(self) -> None:
+        if self._pack_download_thread is not None and self._pack_download_thread.isRunning():
+            self.statusBar().showMessage("Pack download already in progress…")
+            return
+        self.download_packs_btn.setEnabled(False)
+        self.statusBar().showMessage("Downloading free icon packs…")
+        thread, worker = start_pack_download(force=False, parent=self)
+        self._pack_download_thread = thread
+        worker.progress.connect(lambda msg: self.statusBar().showMessage(msg))
+        worker.finished.connect(self._on_pack_download_finished)
+        worker.failed.connect(self._on_pack_download_failed)
+        thread.start()
+
+    def _on_pack_download_finished(self, count: int) -> None:
+        self.download_packs_btn.setEnabled(True)
+        self._pack_download_thread = None
+        self._refresh_packs()
+        self.statusBar().showMessage(f"Downloaded {count} free pack(s)")
+
+    def _on_pack_download_failed(self, message: str) -> None:
+        self.download_packs_btn.setEnabled(True)
+        self._pack_download_thread = None
+        QMessageBox.warning(self, "Pack download failed", message)
+        self.statusBar().showMessage("Pack download failed")
 
     def _refresh_packs(self) -> None:
         self.pack_list.clear()

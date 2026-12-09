@@ -10,13 +10,13 @@ Inspired by Folder Marker’s workflow, [BadgeKit](https://badgekit.apps.grok.bo
 
 - **Compose** colored folder icons with glyph overlays (position / scale / offset) and BadgeKit corner badges (circle, rounded rect, pill, ribbon, banner, notch)
 - **Apply / clear** icons via `desktop.ini` + distributable System attributes (cross-machine portable)
-- **Extract** custom icons already on folders
+- **Extract** custom icons already on folders into app data (and the **Extracted** pack + DB)
 - **Track** every apply in a local SQLite database (recipe fingerprint, relative path, history)
 - **Sync** the same icon choices onto another copy of a hierarchy
 - **Suggest** icons from folder name/path tokens + your past choices (context menu or watcher)
 - **Explorer menu** — cascading static HKCU verbs (instant open; process starts only on click)
 - **Menu customizer** — edit the Mark Folder tree like Folder Marker’s menu window
-- **Import packs** of free PNG/ICO overlays (Qlementine, Lucide exports, etc.)
+- **Download free packs** (Lucide, Bootstrap Icons) or import PNG/ICO overlays
 
 ## Requirements
 
@@ -48,8 +48,14 @@ uv run fib menu install
 uv run fib menu uninstall
 uv run fib menu edit
 
+# Download curated free packs (Lucide + Bootstrap Icons → PNG)
+uv run fib packs download
+
 # Import a free icon pack folder
 uv run fib packs import path\to\icons --name Qlementine
+
+# Extract a folder icon into app data (no save dialog)
+uv run fib extract --path "D:\Work\temp_project"
 
 # Re-apply tracked icons onto another hierarchy copy
 uv run fib sync --register MyTree --target "D:\Copy\MyTree"
@@ -82,13 +88,14 @@ Menus are cascading registry verbs under `HKCU\Software\Classes\Directory\shell\
 
 ## Icon packs
 
-Bundled procedural badges cover status/type glyphs. Import public sets:
+Bundled procedural badges cover status/type glyphs. Use **Download free packs** in the Packs tab (or `fib packs download`) for Lucide + Bootstrap Icons. You can also import public sets:
 
 - [Qlementine Icons](https://github.com/oclero/qlementine-icons) (MIT)
 - PNG exports from Lucide / Material Symbols
 - FolderArt’s small brand SVGs (rasterize to PNG first)
 
 ```bash
+uv run fib packs download
 uv run fib packs import ~/icons/qlementine-png --name Qlementine
 ```
 

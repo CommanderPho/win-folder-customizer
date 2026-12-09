@@ -12,8 +12,9 @@ from folder_icon_builder.core.compose import IconRecipe, OverlaySpec, compose_fo
 from folder_icon_builder.core.corner_badge import CornerBadgeConfig
 from folder_icon_builder.core.database import connect, list_marks, record_folder_mark
 from folder_icon_builder.core.desktop_ini import apply_folder_icon, apply_to_tree, clear_folder_icon
-from folder_icon_builder.core.extract import extract_folder_icon
+from folder_icon_builder.core.extract import extract_folder_icon, register_extracted_icon
 from folder_icon_builder.core.ico import save_ico
+from folder_icon_builder.core.pack_download import download_free_packs
 from folder_icon_builder.core.packs import import_pack, list_pack_icons, list_packs
 from folder_icon_builder.core.suggestions import suggest_icons
 from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
@@ -132,6 +133,9 @@ def build_parser() -> argparse.ArgumentParser:
     impi = pk_sub.add_parser("import", help="Import a folder of icons")
     impi.add_argument("source")
     impi.add_argument("--name", default=None)
+    dlp = pk_sub.add_parser("download", help="Download curated free icon packs (Lucide, Bootstrap Icons)")
+    dlp.add_argument("--force", action="store_true", help="Re-download and reinstall even if present")
+    dlp.add_argument("--max-icons", type=int, default=None, help="Limit icons per pack (for testing)")
 
     db = sub.add_parser("db", help="Inspect the internal tracking database")
     db_sub = db.add_subparsers(dest="db_cmd", required=True)
@@ -171,8 +175,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "extract":
         result = extract_folder_icon(args.path, args.output)
-        print(result.message if not result.ok else f"Saved {result.saved_as}")
-        return 0 if result.ok else 1
+        if result.ok:
+            register_extracted_icon(result)
+            print(f"Saved {result.saved_as}")
+            return 0
+        print(result.message)
+        return 1
 
     if args.cmd == "suggest":
         folder = Path(args.path)
@@ -229,6 +237,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.packs_cmd == "import":
             dest = import_pack(args.source, name=args.name)
             print(f"Imported pack → {dest}")
+            return 0
+        if args.packs_cmd == "download":
+
+            def _print_progress(msg: str) -> None:
+                print(msg)
+
+            try:
+                paths = download_free_packs(
+                    force=args.force,
+                    progress=_print_progress,
+                    max_icons=args.max_icons,
+                )
+            except RuntimeError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            for path in paths:
+                print(f"Installed → {path}")
             return 0
 
     if args.cmd == "db":

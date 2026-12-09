@@ -40,6 +40,12 @@ def composed_icon_dir() -> Path:
     return path
 
 
+def extracted_icon_dir() -> Path:
+    path = data_dir() / "extracted"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def database_path() -> Path:
     return data_dir() / "folder_icons.db"
 
