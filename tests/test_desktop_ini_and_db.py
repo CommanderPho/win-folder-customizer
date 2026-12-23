@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 from folder_icon_builder.core.compose import IconRecipe, OverlaySpec, compose_folder_icon
@@ -7,6 +8,7 @@ from folder_icon_builder.core.desktop_ini import (
     FILE_ATTRIBUTE_READONLY,
     FILE_ATTRIBUTE_SYSTEM,
     _attrs_mask,
+    _icon_resource_ref,
     _make_writable,
     _write_bytes,
     apply_folder_icon,
@@ -57,6 +59,43 @@ def test_apply_and_extract_roundtrip(tmp_path: Path, monkeypatch):
     cleared = clear_folder_icon(folder, notify=False)
     assert cleared.ok
     assert not (folder / "desktop.ini").exists()
+
+
+def test_icon_resource_ref_relative_and_absolute(tmp_path: Path):
+    folder = tmp_path / "Project"
+    folder.mkdir()
+    embedded = folder / "foldericon.ico"
+    external = tmp_path / "cache" / "icon.ico"
+    relative = _icon_resource_ref(folder, embedded, relative=True)
+    absolute = _icon_resource_ref(folder, external, relative=False)
+    assert relative.replace("\\", "/") == "foldericon.ico"
+    assert Path(absolute) == external
+
+
+def test_apply_with_notify_keeps_desktop_ini(tmp_path: Path, monkeypatch):
+    """Live Explorer refresh must not drop the desktop.ini icon assignment."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+
+    folder = tmp_path / "LiveRefresh"
+    folder.mkdir()
+    first = tmp_path / "first.ico"
+    second = tmp_path / "second.ico"
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-red", size=64)), first, sizes=(32,))
+    save_ico(compose_folder_icon(IconRecipe(color_id="dark-blue", size=64)), second, sizes=(32,))
+
+    assert apply_folder_icon(folder, first, notify=True).ok
+    result = apply_folder_icon(folder, second, notify=True)
+    assert result.ok
+    text = (folder / "desktop.ini").read_text(encoding="utf-8", errors="ignore")
+    if "\x00" in text[:40]:
+        text = (folder / "desktop.ini").read_text(encoding="utf-16", errors="ignore")
+    assert "IconResource=" in text
+    assert str(second).replace("\\", "/") in text.replace("\\", "/")
+    if sys.platform == "win32":
+        cleared = clear_folder_icon(folder, notify=True)
+        assert cleared.ok
+        assert not (folder / "desktop.ini").exists()
 
 
 def test_apply_local_default_uses_absolute_icon_path(tmp_path: Path, monkeypatch):

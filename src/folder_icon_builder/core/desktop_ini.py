@@ -15,6 +15,13 @@ FILE_ATTRIBUTE_HIDDEN = 0x02
 FILE_ATTRIBUTE_SYSTEM = 0x04
 FILE_ATTRIBUTE_NORMAL = 0x80
 
+# SHGetSetFolderCustomSettings: MAX_PATH includes the trailing NUL.
+_MAX_PATH = 260
+_FCSM_ICONFILE = 0x00000010
+_FCS_FORCEWRITE = 0x00000002
+_S_OK = 0
+_S_FALSE = 1
+
 
 @dataclass(slots=True)
 class ApplyResult:
@@ -99,6 +106,115 @@ def _remove_file(path: Path) -> None:
     path.unlink()
 
 
+def _icon_resource_ref(folder: Path, icon_path: Path, *, relative: bool) -> str:
+    """Return the desktop.ini / shell icon path for ``icon_path``."""
+    if relative:
+        try:
+            icon_ref = os.path.relpath(icon_path, folder)
+        except ValueError:
+            icon_ref = str(icon_path)
+    else:
+        icon_ref = str(icon_path)
+    # Explorer expects backslashes; keep native separators off Windows for tests.
+    if _is_windows():
+        icon_ref = icon_ref.replace("/", "\\")
+    return icon_ref
+
+
+def _co_initialize() -> bool:
+    """Initialize COM for shell APIs. Return True if this call must uninitialize."""
+    if not _is_windows():
+        return False
+    import ctypes
+
+    hr = ctypes.windll.ole32.CoInitialize(None)
+    return hr in (_S_OK, _S_FALSE)
+
+
+def _co_uninitialize(needed: bool) -> None:
+    if needed and _is_windows():
+        import ctypes
+
+        ctypes.windll.ole32.CoUninitialize()
+
+
+def _shell32():
+    import ctypes
+    from ctypes import wintypes
+
+    shell32 = ctypes.windll.shell32
+    shell32.SHChangeNotify.argtypes = [
+        wintypes.LONG,
+        wintypes.UINT,
+        wintypes.LPCVOID,
+        wintypes.LPCVOID,
+    ]
+    shell32.SHChangeNotify.restype = None
+    return shell32
+
+
+def _set_folder_custom_icon(folder: Path, icon_ref: str) -> None:
+    """Ask the shell to reload this folder's desktop.ini icon immediately.
+
+    Writing desktop.ini and calling SHChangeNotify is not enough on modern
+    Explorer: a later Apply can leave the previous custom icon on screen until
+    the window is closed. SHGetSetFolderCustomSettings rewrites the same
+    Desktop.ini keys and forces the live view to pick up the new icon.
+    """
+    if not _is_windows():
+        return
+    folder_s = str(folder)
+    if len(folder_s) >= _MAX_PATH or not icon_ref:
+        return
+
+    import ctypes
+    from ctypes import POINTER, Structure, byref, c_int, sizeof
+    from ctypes.wintypes import BYTE, DWORD, WORD
+
+    class GUID(Structure):
+        _fields_ = [
+            ("Data1", DWORD),
+            ("Data2", WORD),
+            ("Data3", WORD),
+            ("Data4", BYTE * 8),
+        ]
+
+    class SHFOLDERCUSTOMSETTINGS(Structure):
+        _fields_ = [
+            ("dwSize", DWORD),
+            ("dwMask", DWORD),
+            ("pvid", POINTER(GUID)),
+            ("pszWebViewTemplate", ctypes.c_wchar_p),
+            ("cchWebViewTemplate", DWORD),
+            ("pszWebViewTemplateVersion", ctypes.c_wchar_p),
+            ("pszInfoTip", ctypes.c_wchar_p),
+            ("cchInfoTip", DWORD),
+            ("pclsid", POINTER(GUID)),
+            ("dwFlags", DWORD),
+            ("pszIconFile", ctypes.c_wchar_p),
+            ("cchIconFile", DWORD),
+            ("iIconIndex", c_int),
+            ("pszLogo", ctypes.c_wchar_p),
+            ("cchLogo", DWORD),
+        ]
+
+    fcs = SHFOLDERCUSTOMSETTINGS()
+    fcs.dwSize = sizeof(fcs)
+    fcs.dwMask = _FCSM_ICONFILE
+    fcs.pszIconFile = icon_ref
+    fcs.cchIconFile = 0
+    fcs.iIconIndex = 0
+    shell32 = ctypes.windll.shell32
+    # Use c_long so a failed HRESULT does not raise and undo a successful Apply.
+    shell32.SHGetSetFolderCustomSettings.restype = ctypes.c_long
+    try:
+        shell32.SHGetSetFolderCustomSettings(byref(fcs), folder_s, _FCS_FORCEWRITE)
+    except OSError:
+        return
+    # Keep the icon path alive for the duration of the call.
+    _ = icon_ref
+
+
 def _notify_shell(folder: Path | None = None) -> None:
     if not _is_windows():
         return
@@ -108,17 +224,16 @@ def _notify_shell(folder: Path | None = None) -> None:
     SHCNE_ATTRIBUTES = 0x00000800
     SHCNE_UPDATEDIR = 0x00001000
     SHCNE_UPDATEITEM = 0x00002000
-    SHCNE_UPDATEIMAGE = 0x00008000
+    SHCNF_IDLIST = 0x0000
     SHCNF_PATHW = 0x0005
     SHCNF_FLUSH = 0x1000
-    shell32 = ctypes.windll.shell32
-    shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, 0, None, None)
+    shell32 = _shell32()
+    shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None)
     if folder is not None:
         flags = SHCNF_PATHW | SHCNF_FLUSH
         folder_buf = ctypes.create_unicode_buffer(str(folder))
         shell32.SHChangeNotify(SHCNE_ATTRIBUTES, flags, folder_buf, None)
         shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, folder_buf, None)
-        shell32.SHChangeNotify(SHCNE_UPDATEIMAGE, flags, folder_buf, None)
         parent = folder.parent
         if parent != folder:
             parent_buf = ctypes.create_unicode_buffer(str(parent))
@@ -126,22 +241,38 @@ def _notify_shell(folder: Path | None = None) -> None:
             shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, parent_buf, None)
 
 
+def _refresh_explorer_icon(
+    folder: Path,
+    *,
+    icon_ref: str | None = None,
+    distributable: bool = False,
+) -> None:
+    """Make Explorer show the folder's current icon without a manual refresh."""
+    if not _is_windows():
+        return
+    com = _co_initialize()
+    try:
+        if icon_ref:
+            _set_folder_custom_icon(folder, icon_ref)
+            ini = folder / DESKTOP_INI
+            if ini.exists():
+                _set_file_attrs(ini, hidden=True, system=True)
+            embedded = folder / FOLDER_ICON
+            if distributable and embedded.exists():
+                _set_file_attrs(embedded, hidden=True, system=True)
+            if folder.is_dir():
+                _set_file_attrs(folder, readonly=True, system=distributable)
+        _notify_shell(folder)
+    finally:
+        _co_uninitialize(com)
+
+
 def _write_desktop_ini(folder: Path, icon_path: Path, *, relative: bool) -> Path:
     ini = folder / DESKTOP_INI
     # Clear read-only/hidden so we can rewrite
     _make_writable(ini)
 
-    if relative:
-        try:
-            icon_ref = os.path.relpath(icon_path, folder)
-        except ValueError:
-            icon_ref = str(icon_path)
-    else:
-        icon_ref = str(icon_path)
-
-    # Explorer expects backslashes; keep native separators off Windows for tests.
-    if _is_windows():
-        icon_ref = icon_ref.replace("/", "\\")
+    icon_ref = _icon_resource_ref(folder, icon_path, relative=relative)
     content = (
         "[.ShellClassInfo]\r\n"
         f"IconResource={icon_ref},0\r\n"
@@ -214,7 +345,11 @@ def apply_folder_icon(
             )
 
         if notify:
-            _notify_shell(folder_path)
+            _refresh_explorer_icon(
+                folder_path,
+                icon_ref=_icon_resource_ref(folder_path, embedded, relative=embed),
+                distributable=distributable,
+            )
         return ApplyResult(folder_path, embedded, True, "Applied", desktop_ini=ini)
     except OSError as exc:
         return ApplyResult(folder_path, icon_path, False, str(exc))
@@ -232,7 +367,7 @@ def clear_folder_icon(folder: Path | str, *, notify: bool = True) -> ApplyResult
         if _is_windows():
             _set_file_attrs(folder_path, system=False, readonly=False)
         if notify:
-            _notify_shell(folder_path)
+            _refresh_explorer_icon(folder_path)
         return ApplyResult(folder_path, None, True, "Cleared", desktop_ini=None)
     except OSError as exc:
         return ApplyResult(folder_path, None, False, str(exc))
@@ -261,5 +396,31 @@ def apply_to_tree(
                     notify=False,
                 )
             )
-    _notify_shell(root_path)
+    if _is_windows():
+        com = _co_initialize()
+        try:
+            for result in results:
+                if result.ok and result.icon is not None:
+                    _set_folder_custom_icon(
+                        result.folder,
+                        _icon_resource_ref(
+                            result.folder,
+                            result.icon,
+                            relative=distributable,
+                        ),
+                    )
+                    ini = result.folder / DESKTOP_INI
+                    if ini.exists():
+                        _set_file_attrs(ini, hidden=True, system=True)
+                    embedded = result.folder / FOLDER_ICON
+                    if distributable and embedded.exists():
+                        _set_file_attrs(embedded, hidden=True, system=True)
+                    _set_file_attrs(
+                        result.folder,
+                        readonly=True,
+                        system=distributable,
+                    )
+            _notify_shell(root_path)
+        finally:
+            _co_uninitialize(com)
     return results
