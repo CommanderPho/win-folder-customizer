@@ -81,7 +81,7 @@ Menus are cascading registry verbs under `HKCU\Software\Classes\Directory\shell\
 | --- | --- |
 | `core/compose.py` | Folder base + overlay + corner badge |
 | `core/corner_badge.py` | BadgeKit drawing model (Pillow port) |
-| `core/desktop_ini.py` | Apply/clear via `desktop.ini` / attributes / `SHChangeNotify` |
+| `core/desktop_ini.py` | Apply/clear via `desktop.ini` / attributes / shell icon refresh |
 | `core/database.py` | Recipes, folder marks, choice history, watch roots |
 | `core/suggestions.py` | Keyword rules + history scoring |
 | `core/sync.py` | Re-apply by relative path across hierarchy copies |
