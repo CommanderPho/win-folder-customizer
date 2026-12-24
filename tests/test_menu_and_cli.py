@@ -1,6 +1,9 @@
+import sys
+from pathlib import Path
+
 from folder_icon_builder.cli import build_parser
 from folder_icon_builder.shell.menu_model import default_menu, iter_leaf_items, load_menu, save_menu
-from folder_icon_builder.shell.registry import export_menu_preview
+from folder_icon_builder.shell.registry import export_menu_preview, windowless_python
 
 
 def test_default_menu_has_colors_and_status():
@@ -49,3 +52,17 @@ def test_cli_parser():
     args = parser.parse_args(["gui", "--no-close-to-tray"])
     assert args.cmd == "gui"
     assert args.no_close_to_tray is True
+
+
+def test_windowless_python_prefers_pythonw_on_windows():
+    exe = Path(sys.executable)
+    chosen = windowless_python(exe)
+    if sys.platform != "win32":
+        assert chosen == exe
+        return
+    pythonw = exe.with_name("pythonw.exe")
+    if pythonw.is_file():
+        assert chosen == pythonw
+        assert chosen.name.lower() == "pythonw.exe"
+    else:
+        assert chosen == exe

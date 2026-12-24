@@ -4,29 +4,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from folder_icon_builder import __version__
-from folder_icon_builder.core.compose import IconRecipe, OverlaySpec
-from folder_icon_builder.core.corner_badge import CornerBadgeConfig
-from folder_icon_builder.core.database import connect, list_marks, record_folder_mark
-from folder_icon_builder.core.desktop_ini import apply_folder_icon, apply_to_tree, clear_folder_icon
-from folder_icon_builder.core.extract import extract_folder_icon, register_extracted_icon
-from folder_icon_builder.core.ico_cache import ensure_composed_ico
-from folder_icon_builder.core.pack_download import download_free_packs
-from folder_icon_builder.core.packs import import_pack, list_pack_icons, list_packs
-from folder_icon_builder.core.suggestions import suggest_icons
-from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
-from folder_icon_builder.shell.menu_model import load_menu
-from folder_icon_builder.shell.registry import (
-    export_menu_preview,
-    install_context_menu,
-    uninstall_context_menu,
-)
 
 
-def _recipe_from_spec(spec: dict) -> IconRecipe:
+def _ensure_stdio() -> None:
+    """pythonw sets stdio to None; keep print/argparse from failing under Explorer."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdin is None:
+        sys.stdin = open(os.devnull, encoding="utf-8")
+
+
+def _recipe_from_spec(spec: dict):
+    from folder_icon_builder.core.compose import IconRecipe, OverlaySpec
+    from folder_icon_builder.core.corner_badge import CornerBadgeConfig
+
     corner = None
     if spec.get("corner_text"):
         corner = CornerBadgeConfig(text=str(spec["corner_text"]), scale=0.30)
@@ -43,7 +41,11 @@ def _recipe_from_spec(spec: dict) -> IconRecipe:
     )
 
 
-def _apply_recipe(folder: Path, recipe: IconRecipe, *, recursive: bool = False) -> int:
+def _apply_recipe(folder: Path, recipe, *, recursive: bool = False) -> int:
+    from folder_icon_builder.core.database import connect, record_folder_mark
+    from folder_icon_builder.core.desktop_ini import apply_folder_icon, apply_to_tree
+    from folder_icon_builder.core.ico_cache import ensure_composed_ico
+
     ico = ensure_composed_ico(recipe)
     if recursive:
         results = apply_to_tree(folder, ico)
@@ -142,6 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _ensure_stdio()
     args = build_parser().parse_args(argv)
 
     if args.cmd == "gui":
@@ -166,11 +169,15 @@ def main(argv: list[str] | None = None) -> int:
         return _apply_recipe(Path(args.path), recipe)
 
     if args.cmd == "clear":
+        from folder_icon_builder.core.desktop_ini import clear_folder_icon
+
         result = clear_folder_icon(args.path)
         print(result.message)
         return 0 if result.ok else 1
 
     if args.cmd == "extract":
+        from folder_icon_builder.core.extract import extract_folder_icon, register_extracted_icon
+
         result = extract_folder_icon(args.path, args.output)
         if result.ok:
             register_extracted_icon(result)
@@ -180,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.cmd == "suggest":
+        from folder_icon_builder.core.suggestions import suggest_icons
+
         folder = Path(args.path)
         suggestions = suggest_icons(folder)
         if args.ui:
@@ -197,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "sync":
+        from folder_icon_builder.core.sync import reapply_to_root, register_hierarchy
+
         if args.register:
             register_hierarchy(args.register, args.target)
             print(f"Registered hierarchy '{args.register}' → {args.target}")
@@ -206,6 +217,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if all(r.ok for r in results) or not results else 1
 
     if args.cmd == "menu":
+        from folder_icon_builder.shell.registry import (
+            export_menu_preview,
+            install_context_menu,
+            uninstall_context_menu,
+        )
+
         if args.menu_cmd == "install":
             keys = install_context_menu()
             print(f"Installed {len(keys)} registry keys under HKCU")
@@ -217,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.menu_cmd == "preview":
             path = export_menu_preview(args.output)
             print(f"Wrote {path}")
-            # also print leaf count
+            from folder_icon_builder.shell.menu_model import load_menu
+
             print(f"{len(load_menu())} top-level entries")
             return 0
         if args.menu_cmd == "edit":
@@ -226,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_menu_editor()
 
     if args.cmd == "packs":
+        from folder_icon_builder.core.packs import import_pack, list_pack_icons, list_packs
+
         if args.packs_cmd == "list":
             for name in list_packs():
                 icons = list_pack_icons(name)
@@ -236,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Imported pack → {dest}")
             return 0
         if args.packs_cmd == "download":
+            from folder_icon_builder.core.pack_download import download_free_packs
 
             def _print_progress(msg: str) -> None:
                 print(msg)
@@ -254,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     if args.cmd == "db":
+        from folder_icon_builder.core.database import connect, list_marks
+
         if args.db_cmd == "list":
             conn = connect()
             try:

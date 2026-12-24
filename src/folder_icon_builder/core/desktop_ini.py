@@ -216,6 +216,12 @@ def _set_folder_custom_icon(folder: Path, icon_ref: str) -> None:
 
 
 def _notify_shell(folder: Path | None = None) -> None:
+    """Tell Explorer a folder icon changed.
+
+    ``SHGetSetFolderCustomSettings`` already reloads the live view. A global
+    ``SHCNE_ASSOCCHANGED`` plus ``SHCNF_FLUSH`` on every path can stall for
+    about a second, so notify only the folder (and its parent) and flush once.
+    """
     if not _is_windows():
         return
     import ctypes
@@ -228,17 +234,18 @@ def _notify_shell(folder: Path | None = None) -> None:
     SHCNF_PATHW = 0x0005
     SHCNF_FLUSH = 0x1000
     shell32 = _shell32()
-    shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None)
-    if folder is not None:
-        flags = SHCNF_PATHW | SHCNF_FLUSH
-        folder_buf = ctypes.create_unicode_buffer(str(folder))
-        shell32.SHChangeNotify(SHCNE_ATTRIBUTES, flags, folder_buf, None)
-        shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, folder_buf, None)
-        parent = folder.parent
-        if parent != folder:
-            parent_buf = ctypes.create_unicode_buffer(str(parent))
-            shell32.SHChangeNotify(SHCNE_UPDATEDIR, flags, parent_buf, None)
-            shell32.SHChangeNotify(SHCNE_UPDATEITEM, flags, parent_buf, None)
+    if folder is None:
+        shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None)
+        return
+    folder_buf = ctypes.create_unicode_buffer(str(folder))
+    shell32.SHChangeNotify(SHCNE_ATTRIBUTES, SHCNF_PATHW, folder_buf, None)
+    # One flush is enough for Explorer to paint the new icon before we exit.
+    shell32.SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, folder_buf, None)
+    parent = folder.parent
+    if parent != folder:
+        parent_buf = ctypes.create_unicode_buffer(str(parent))
+        shell32.SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, parent_buf, None)
+        shell32.SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, parent_buf, None)
 
 
 def _refresh_explorer_icon(

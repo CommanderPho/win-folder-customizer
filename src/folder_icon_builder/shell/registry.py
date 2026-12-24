@@ -20,10 +20,27 @@ ROOT_VERB = "FolderIconBuilder"
 MENU_TITLE = "Customize Icon"
 
 
+def windowless_python(executable: str | Path | None = None) -> Path:
+    """Return a GUI-subsystem interpreter so Explorer verbs do not flash a console.
+
+    ``python.exe`` is a console app, so a leaf click briefly opens a cmd-like
+    window. ``pythonw.exe`` next to it runs the same environment with no console.
+    """
+    exe = Path(executable or sys.executable)
+    if sys.platform != "win32":
+        return exe
+    if exe.name.lower() == "pythonw.exe":
+        return exe
+    pythonw = exe.with_name("pythonw.exe")
+    if pythonw.is_file():
+        return pythonw
+    return exe
+
+
 def _python_launcher() -> str:
     """Return a command that can run ``python -m folder_icon_builder``."""
-    exe = Path(sys.executable)
-    # Prefer `fib` / module form so editable installs keep working.
+    exe = windowless_python()
+    # Prefer module form so editable installs keep working.
     return f'"{exe}" -m folder_icon_builder'
 
 
